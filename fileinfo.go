@@ -58,10 +58,17 @@ func IsPreviewable(filename string) bool {
 		// 图片
 		".jpg": true, ".jpeg": true, ".png": true, ".gif": true,
 		".bmp": true, ".webp": true, ".svg": true, ".ico": true,
+		".tiff": true, ".tif": true, ".avif": true, ".heic": true,
+		".heif": true, ".jfif": true, ".psd": true, ".raw": true,
 		// 视频
-		".mp4": true, ".webm": true, ".ogg": true,
+		".mp4": true, ".webm": true, ".ogg": true, ".avi": true,
+		".mkv": true, ".mov": true, ".flv": true, ".wmv": true,
+		".m4v": true, ".3gp": true, ".m3u8": true,
+		".rmvb": true, ".rm": true,
 		// 音频
-		".mp3": true, ".wav": true, ".flac": true, ".aac": true, ".m4a": true,
+		".mp3": true, ".wav": true, ".flac": true, ".aac": true,
+		".m4a": true, ".wma": true, ".ape": true, ".opus": true,
+		".amr": true, ".mid": true, ".midi": true,
 		// 文本
 		".txt": true, ".md": true, ".json": true, ".xml": true,
 		".html": true, ".css": true, ".js": true, ".ts": true,

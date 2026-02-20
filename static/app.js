@@ -3,6 +3,23 @@ let currentPath = '/';
 let allItems = [];
 let isGridView = false;
 
+// ===== 初始化 marked（含 hljs 代码高亮） =====
+// 等 DOM + 脚本全部加载后再配置，避免 hljs/marked 未定义
+window.addEventListener('DOMContentLoaded', () => {
+    if (typeof marked !== 'undefined' && typeof hljs !== 'undefined') {
+        marked.setOptions({
+            highlight: (code, lang) => {
+                if (lang && hljs.getLanguage(lang)) {
+                    return hljs.highlight(code, { language: lang }).value;
+                }
+                return hljs.highlightAuto(code).value;
+            },
+            breaks: true,
+            gfm: true,
+        });
+    }
+});
+
 // ===== DOM 元素 =====
 const fileList = document.getElementById('fileList');
 const fileListHeader = document.getElementById('fileListHeader');
@@ -26,14 +43,25 @@ const FILE_ICONS = {
     png: { icon: '🖼️', type: 'image' }, gif: { icon: '🖼️', type: 'image' },
     bmp: { icon: '🖼️', type: 'image' }, webp: { icon: '🖼️', type: 'image' },
     svg: { icon: '🖼️', type: 'image' }, ico: { icon: '🖼️', type: 'image' },
+    tiff: { icon: '🖼️', type: 'image' }, tif: { icon: '🖼️', type: 'image' },
+    avif: { icon: '🖼️', type: 'image' }, heic: { icon: '🖼️', type: 'image' },
+    heif: { icon: '🖼️', type: 'image' }, jfif: { icon: '🖼️', type: 'image' },
+    psd: { icon: '🖼️', type: 'image' }, raw: { icon: '🖼️', type: 'image' },
     // 视频
     mp4: { icon: '🎬', type: 'video' }, webm: { icon: '🎬', type: 'video' },
     avi: { icon: '🎬', type: 'video' }, mkv: { icon: '🎬', type: 'video' },
-    mov: { icon: '🎬', type: 'video' },
+    mov: { icon: '🎬', type: 'video' }, flv: { icon: '🎬', type: 'video' },
+    wmv: { icon: '🎬', type: 'video' }, m4v: { icon: '🎬', type: 'video' },
+    '3gp': { icon: '🎬', type: 'video' },
+    m3u8: { icon: '🎬', type: 'video' }, rmvb: { icon: '🎬', type: 'video' },
+    rm: { icon: '🎬', type: 'video' },
     // 音频
     mp3: { icon: '🎵', type: 'audio' }, wav: { icon: '🎵', type: 'audio' },
     flac: { icon: '🎵', type: 'audio' }, aac: { icon: '🎵', type: 'audio' },
     m4a: { icon: '🎵', type: 'audio' }, ogg: { icon: '🎵', type: 'audio' },
+    wma: { icon: '🎵', type: 'audio' }, ape: { icon: '🎵', type: 'audio' },
+    opus: { icon: '🎵', type: 'audio' }, amr: { icon: '🎵', type: 'audio' },
+    mid: { icon: '🎵', type: 'audio' }, midi: { icon: '🎵', type: 'audio' },
     // 代码
     js: { icon: '⚡', type: 'code' }, ts: { icon: '⚡', type: 'code' },
     go: { icon: '🐹', type: 'code' }, py: { icon: '🐍', type: 'code' },
@@ -128,8 +156,8 @@ function renderFiles(items) {
         el.style.animationDelay = `${index * 0.03}s`;
 
         const iconInfo = getFileIcon(item);
-        const itemPath = currentPath === '/' 
-            ? `/${item.name}` 
+        const itemPath = currentPath === '/'
+            ? `/${item.name}`
             : `${currentPath}/${item.name}`;
 
         const modTime = new Date(item.modTime);
@@ -312,16 +340,22 @@ function openPreview(name, path) {
     previewBody.innerHTML = '';
 
     // 根据文件类型创建预览元素
-    const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'ico'];
-    const videoExts = ['mp4', 'webm', 'ogg'];
-    const audioExts = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg'];
+    const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'ico', 'tiff', 'tif', 'avif', 'heic', 'heif', 'jfif'];
+    const videoExts = ['mp4', 'webm', 'avi', 'mkv', 'mov', 'flv', 'wmv', 'm4v', '3gp', 'm3u8', 'rmvb', 'rm'];
+    const audioExts = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'wma', 'ape', 'opus', 'amr', 'mid', 'midi'];
     const textExts = [
-        'txt', 'md', 'json', 'xml', 'html', 'css', 'js', 'ts',
+        'txt', 'json', 'xml', 'html', 'css', 'js',
         'go', 'py', 'java', 'c', 'cpp', 'h', 'rs', 'rb', 'php',
         'sh', 'bat', 'ps1', 'yaml', 'yml', 'toml', 'ini', 'cfg',
         'conf', 'log', 'csv', 'sql', 'graphql', 'makefile',
         'gitignore', 'dockerfile', 'mod', 'sum'
     ];
+    // 歧义扩展名：可能是代码也可能是媒体，需要检测文件内容
+    // code: 当检测为文本时使用的高亮语言, media: 当检测为二进制时的媒体类型
+    const ambiguousExts = {
+        ts: { code: 'typescript', media: 'video' },
+        ogg: { code: null, media: 'audio' },
+    };
 
     if (imageExts.includes(ext)) {
         const img = document.createElement('img');
@@ -350,13 +384,116 @@ function openPreview(name, path) {
         const iframe = document.createElement('iframe');
         iframe.src = previewUrl;
         previewBody.appendChild(iframe);
+    } else if (ext === 'md') {
+        fetch(previewUrl)
+            .then(res => res.text())
+            .then(text => {
+                const article = document.createElement('article');
+                article.className = 'markdown-body';
+                article.innerHTML = marked.parse(text);
+                previewBody.appendChild(article);
+            })
+            .catch(() => {
+                previewBody.innerHTML = '<p style="color: var(--text-muted)">无法加载文件内容</p>';
+            });
     } else if (textExts.includes(ext)) {
         fetch(previewUrl)
             .then(res => res.text())
             .then(text => {
+                const wrap = document.createElement('div');
+                wrap.className = 'code-preview';
+
                 const pre = document.createElement('pre');
-                pre.textContent = text;
-                previewBody.appendChild(pre);
+                const code = document.createElement('code');
+
+                // 语言映射
+                const langMap = {
+                    js: 'javascript', ts: 'typescript', py: 'python',
+                    go: 'go', java: 'java', c: 'c', cpp: 'cpp', h: 'cpp',
+                    rs: 'rust', rb: 'ruby', php: 'php', sh: 'bash',
+                    bat: 'batch', ps1: 'powershell', html: 'html',
+                    css: 'css', xml: 'xml', json: 'json', sql: 'sql',
+                    yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini',
+                    md: 'markdown', dockerfile: 'dockerfile',
+                };
+                const lang = langMap[ext] || 'plaintext';
+                code.className = `language-${lang}`;
+                code.textContent = text;
+                pre.appendChild(code);
+                wrap.appendChild(pre);
+                // 先渲染内容到 DOM，再尝试高亮
+                previewBody.appendChild(wrap);
+
+                try {
+                    hljs.highlightElement(code);
+
+                    // 注入行号
+                    const lines = code.innerHTML.split('\n');
+                    const lineCount = lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
+                    const nums = document.createElement('div');
+                    nums.className = 'line-numbers';
+                    nums.innerHTML = Array.from({ length: lineCount }, (_, i) =>
+                        `<span>${i + 1}</span>`
+                    ).join('');
+                    pre.insertBefore(nums, code);
+                } catch (e) {
+                    // hljs 未加载时降级：纯文本，保留行号
+                    const lines = text.split('\n');
+                    const lineCount = lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
+                    const nums = document.createElement('div');
+                    nums.className = 'line-numbers';
+                    nums.innerHTML = Array.from({ length: lineCount }, (_, i) =>
+                        `<span>${i + 1}</span>`
+                    ).join('');
+                    pre.insertBefore(nums, code);
+                }
+            })
+            .catch(() => {
+                previewBody.innerHTML = '<p style="color: var(--text-muted)">无法加载文件内容</p>';
+            });
+    } else if (ambiguousExts[ext]) {
+        // 歧义扩展名：通过读取文件头判断是文本还是二进制
+        const ambInfo = ambiguousExts[ext];
+        fetch(previewUrl)
+            .then(res => res.arrayBuffer())
+            .then(buffer => {
+                const bytes = new Uint8Array(buffer.slice(0, 512));
+                // 判断是否为文本：所有字节都在可打印范围内（含 UTF-8 高字节）
+                const isText = bytes.every(b =>
+                    b === 9 || b === 10 || b === 13 || (b >= 32 && b !== 127)
+                );
+
+                if (isText && ambInfo.code) {
+                    // 按代码文件渲染
+                    const text = new TextDecoder('utf-8').decode(buffer);
+                    const wrap = document.createElement('div');
+                    wrap.className = 'code-preview';
+                    const pre = document.createElement('pre');
+                    const code = document.createElement('code');
+                    code.className = `language-${ambInfo.code}`;
+                    code.textContent = text;
+                    pre.appendChild(code);
+                    wrap.appendChild(pre);
+                    previewBody.appendChild(wrap);
+                    try {
+                        hljs.highlightElement(code);
+                    } catch (e) { /* 降级纯文本 */ }
+                    const lines = code.innerHTML.split('\n');
+                    const lineCount = lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
+                    const nums = document.createElement('div');
+                    nums.className = 'line-numbers';
+                    nums.innerHTML = Array.from({ length: lineCount }, (_, i) => `<span>${i + 1}</span>`).join('');
+                    pre.insertBefore(nums, code);
+                } else {
+                    // 按媒体文件渲染
+                    const tag = ambInfo.media === 'video' ? 'video' : 'audio';
+                    const el = document.createElement(tag);
+                    el.src = previewUrl;
+                    el.controls = true;
+                    el.style.maxWidth = '100%';
+                    if (tag === 'audio') el.style.width = '100%';
+                    previewBody.appendChild(el);
+                }
             })
             .catch(() => {
                 previewBody.innerHTML = '<p style="color: var(--text-muted)">无法加载文件内容</p>';
@@ -387,8 +524,17 @@ function closePreview() {
 }
 
 previewClose.addEventListener('click', closePreview);
+// 用 mousedown 记录起点，防止进度条拖拽时误触发关闭
+let _overlayMousedownTarget = null;
+previewModal.addEventListener('mousedown', (e) => {
+    _overlayMousedownTarget = e.target;
+});
 previewModal.addEventListener('click', (e) => {
-    if (e.target === previewModal) closePreview();
+    // 只有 mousedown 和 click 都起源于 overlay 本身时才关闭
+    if (e.target === previewModal && _overlayMousedownTarget === previewModal) {
+        closePreview();
+    }
+    _overlayMousedownTarget = null;
 });
 
 // ===== 浏览器前进/后退按钮支持 =====

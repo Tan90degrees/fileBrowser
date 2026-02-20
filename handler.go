@@ -232,11 +232,6 @@ func (fs *FileServer) HandlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mimeType := GetMimeType(info.Name())
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, info.Name()))
-	w.Header().Set("Content-Type", mimeType)
-	w.Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
-
 	file, err := os.Open(fullPath)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, APIResponse{
@@ -247,7 +242,12 @@ func (fs *FileServer) HandlePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	io.Copy(w, file)
+	// 使用 http.ServeContent 自动支持 Range 请求，
+	// 这样视频和音频的进度条拖拽才能正常工作
+	mimeType := GetMimeType(info.Name())
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, info.Name()))
+	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 }
 
 // writeJSON 写入 JSON 响应
