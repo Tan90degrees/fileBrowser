@@ -29,6 +29,7 @@ const loading = document.getElementById('loading');
 const emptyState = document.getElementById('emptyState');
 const fileCount = document.getElementById('fileCount');
 const viewToggle = document.getElementById('viewToggle');
+const refreshBtn = document.getElementById('refreshBtn');
 const previewModal = document.getElementById('previewModal');
 const previewTitle = document.getElementById('previewTitle');
 const previewBody = document.getElementById('previewBody');
@@ -189,7 +190,29 @@ function renderFiles(items) {
                             <line x1="12" y1="15" x2="12" y2="3"/>
                         </svg>
                     </a>
-                ` : ''}
+                    <button class="action-btn action-delete" data-action="delete" data-path="${itemPath}" title="删除" onclick="event.stopPropagation(); deleteItem('${item.name}', '${itemPath}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                            <line x1="10" y1="11" x2="10" y2="17"></line>
+                            <line x1="14" y1="11" x2="14" y2="17"></line>
+                        </svg>
+                    </button>
+                ` : `
+                    <a class="action-btn" href="/api/download-dir?path=${encodeURIComponent(itemPath)}" download title="下载为 ZIP" onclick="event.stopPropagation()">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                            <polyline points="7 10 12 15 17 10"/>
+                            <line x1="12" y1="15" x2="12" y2="3"/>
+                        </svg>
+                    </a>
+                    <button class="action-btn action-delete" data-action="delete" data-path="${itemPath}" title="删除" onclick="event.stopPropagation(); deleteItem('${item.name}', '${itemPath}')">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <polyline points="3 6 5 6 21 6"></polyline>
+                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        </svg>
+                    </button>
+                `}
             </div>
         `;
 
@@ -215,6 +238,29 @@ function renderFiles(items) {
 
         fileList.appendChild(el);
     });
+}
+
+// ===== 删除文件/文件夹 =====
+async function deleteItem(name, path) {
+    if (!confirm(`确定要删除 "${name}" 吗？此操作不可恢复。`)) {
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/delete?path=${encodeURIComponent(path)}`, {
+            method: 'DELETE'
+        });
+        const json = await res.json();
+
+        if (json.success) {
+            // 删除成功后刷新当前列表
+            fetchFiles(currentPath);
+        } else {
+            alert('删除失败: ' + (json.error || '未知错误'));
+        }
+    } catch (err) {
+        alert('删除出错: ' + err.message);
+    }
 }
 
 // ===== 面包屑导航 =====
@@ -314,6 +360,11 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
+// ===== 刷新目录 =====
+refreshBtn.addEventListener('click', () => {
+    fetchFiles(currentPath);
+});
+
 // ===== 视图切换 =====
 viewToggle.addEventListener('click', () => {
     isGridView = !isGridView;
@@ -328,6 +379,161 @@ viewToggle.addEventListener('click', () => {
     // 重新渲染以更新表头显示
     fileListHeader.style.display = isGridView ? 'none' : '';
 });
+
+// ===== 文件上传 =====
+const fileInput = document.getElementById('fileInput');
+const folderInput = document.getElementById('folderInput');
+const uploadBtn = document.getElementById('uploadBtn');
+const uploadMenu = document.getElementById('uploadMenu');
+const uploadFileBtn = document.getElementById('uploadFileBtn');
+const uploadFolderBtn = document.getElementById('uploadFolderBtn');
+let currentXHR = null;
+
+// 取消上传
+document.getElementById('uploadCancelBtn').addEventListener('click', () => {
+    if (currentXHR) {
+        currentXHR.abort();
+        currentXHR = null;
+    }
+});
+
+// 下拉菜单切换
+uploadBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    uploadMenu.classList.toggle('show');
+});
+
+// 点击外部关闭菜单
+document.addEventListener('click', () => {
+    uploadMenu.classList.remove('show');
+});
+
+uploadFileBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    uploadMenu.classList.remove('show');
+    fileInput.click();
+});
+
+uploadFolderBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    uploadMenu.classList.remove('show');
+    folderInput.click();
+});
+
+fileInput.addEventListener('change', () => {
+    if (fileInput.files.length > 0) {
+        uploadFiles(fileInput.files, false);
+        fileInput.value = '';
+    }
+});
+
+folderInput.addEventListener('change', () => {
+    if (folderInput.files.length > 0) {
+        uploadFiles(folderInput.files, true);
+        folderInput.value = '';
+    }
+});
+
+async function uploadFiles(files, isFolder) {
+    // 文件夹上传时，先检查顶层目录是否已存在
+    if (isFolder && files.length > 0 && files[0].webkitRelativePath) {
+        const topDir = files[0].webkitRelativePath.split('/')[0];
+        const existing = allItems.find(item => item.isDir && item.name === topDir);
+        if (existing) {
+            alert(`上传失败: 目录 "${topDir}" 已存在，无法上传`);
+            return;
+        }
+    }
+
+    const formData = new FormData();
+
+    for (const file of files) {
+        const relPath = isFolder && file.webkitRelativePath
+            ? file.webkitRelativePath
+            : file.name;
+        formData.append('files', file, relPath);
+    }
+
+    // 计算总大小（用于进度显示）
+    let totalSize = 0;
+    for (const file of files) totalSize += file.size;
+
+    // 进度条元素
+    const progressEl = document.getElementById('uploadProgress');
+    const progressText = document.getElementById('uploadProgressText');
+    const progressPercent = document.getElementById('uploadProgressPercent');
+    const progressFill = document.getElementById('uploadProgressFill');
+
+    // 显示进度条
+    progressEl.style.display = '';
+    progressFill.style.width = '0%';
+    progressText.textContent = `上传中... (${files.length} 个文件)`;
+    progressPercent.textContent = '0%';
+
+    // UI 按钮禁用
+    uploadBtn.disabled = true;
+
+    const xhr = new XMLHttpRequest();
+    currentXHR = xhr;
+    xhr.open('POST', `/api/upload?path=${encodeURIComponent(currentPath)}`);
+
+    xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+            const percent = Math.round((e.loaded / e.total) * 100);
+            progressFill.style.width = percent + '%';
+            progressPercent.textContent = percent + '%';
+            progressText.textContent = `上传中... ${formatSize(e.loaded)} / ${formatSize(e.total)}`;
+        }
+    };
+
+    xhr.onload = () => {
+        progressFill.style.width = '100%';
+        progressPercent.textContent = '100%';
+        try {
+            const json = JSON.parse(xhr.responseText);
+            if (json.success) {
+                progressText.textContent = '上传完成！';
+                fetchFiles(currentPath);
+            } else {
+                progressText.textContent = '上传失败';
+                alert('上传失败: ' + (json.error || '未知错误'));
+            }
+        } catch {
+            progressText.textContent = '上传失败';
+            alert('上传出错: 服务器响应异常');
+        }
+        setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+        uploadBtn.disabled = false;
+    };
+
+    xhr.onerror = () => {
+        currentXHR = null;
+        progressText.textContent = '上传出错';
+        progressPercent.textContent = '';
+        alert('上传出错: 网络异常');
+        setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+        uploadBtn.disabled = false;
+    };
+
+    xhr.onabort = () => {
+        currentXHR = null;
+        progressText.textContent = '已取消上传';
+        progressPercent.textContent = '';
+        progressFill.style.width = '0%';
+        setTimeout(() => { progressEl.style.display = 'none'; }, 2000);
+        uploadBtn.disabled = false;
+    };
+
+    xhr.send(formData);
+}
+
+// 格式化文件大小
+function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+}
 
 // ===== 文件预览 =====
 function openPreview(name, path) {

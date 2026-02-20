@@ -36,7 +36,10 @@ func main() {
 	// API 路由
 	http.HandleFunc("/api/files", fileServer.HandleListFiles)
 	http.HandleFunc("/api/download", fileServer.HandleDownload)
+	http.HandleFunc("/api/download-dir", fileServer.HandleDownloadDir)
 	http.HandleFunc("/api/preview", fileServer.HandlePreview)
+	http.HandleFunc("/api/upload", fileServer.HandleUpload)
+	http.HandleFunc("/api/delete", fileServer.HandleDelete)
 
 	// 静态文件服务
 	staticFS, err := fs.Sub(staticFiles, "static")
