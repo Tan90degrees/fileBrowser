@@ -1,0 +1,408 @@
+// ===== 全局状态 =====
+let currentPath = '/';
+let allItems = [];
+let isGridView = false;
+
+// ===== DOM 元素 =====
+const fileList = document.getElementById('fileList');
+const fileListHeader = document.getElementById('fileListHeader');
+const breadcrumb = document.getElementById('breadcrumb');
+const searchInput = document.getElementById('searchInput');
+const loading = document.getElementById('loading');
+const emptyState = document.getElementById('emptyState');
+const fileCount = document.getElementById('fileCount');
+const viewToggle = document.getElementById('viewToggle');
+const previewModal = document.getElementById('previewModal');
+const previewTitle = document.getElementById('previewTitle');
+const previewBody = document.getElementById('previewBody');
+const previewClose = document.getElementById('previewClose');
+const previewDownload = document.getElementById('previewDownload');
+
+// ===== 文件图标映射 =====
+const FILE_ICONS = {
+    folder: { icon: '📁', type: 'folder' },
+    // 图片
+    jpg: { icon: '🖼️', type: 'image' }, jpeg: { icon: '🖼️', type: 'image' },
+    png: { icon: '🖼️', type: 'image' }, gif: { icon: '🖼️', type: 'image' },
+    bmp: { icon: '🖼️', type: 'image' }, webp: { icon: '🖼️', type: 'image' },
+    svg: { icon: '🖼️', type: 'image' }, ico: { icon: '🖼️', type: 'image' },
+    // 视频
+    mp4: { icon: '🎬', type: 'video' }, webm: { icon: '🎬', type: 'video' },
+    avi: { icon: '🎬', type: 'video' }, mkv: { icon: '🎬', type: 'video' },
+    mov: { icon: '🎬', type: 'video' },
+    // 音频
+    mp3: { icon: '🎵', type: 'audio' }, wav: { icon: '🎵', type: 'audio' },
+    flac: { icon: '🎵', type: 'audio' }, aac: { icon: '🎵', type: 'audio' },
+    m4a: { icon: '🎵', type: 'audio' }, ogg: { icon: '🎵', type: 'audio' },
+    // 代码
+    js: { icon: '⚡', type: 'code' }, ts: { icon: '⚡', type: 'code' },
+    go: { icon: '🐹', type: 'code' }, py: { icon: '🐍', type: 'code' },
+    java: { icon: '☕', type: 'code' }, c: { icon: '⚙️', type: 'code' },
+    cpp: { icon: '⚙️', type: 'code' }, rs: { icon: '🦀', type: 'code' },
+    rb: { icon: '💎', type: 'code' }, php: { icon: '🐘', type: 'code' },
+    html: { icon: '🌐', type: 'code' }, css: { icon: '🎨', type: 'code' },
+    sh: { icon: '🐚', type: 'code' }, bat: { icon: '🐚', type: 'code' },
+    ps1: { icon: '🐚', type: 'code' },
+    // 文档
+    txt: { icon: '📝', type: 'document' }, md: { icon: '📝', type: 'document' },
+    pdf: { icon: '📕', type: 'document' }, doc: { icon: '📘', type: 'document' },
+    docx: { icon: '📘', type: 'document' }, xls: { icon: '📊', type: 'document' },
+    xlsx: { icon: '📊', type: 'document' }, ppt: { icon: '📙', type: 'document' },
+    pptx: { icon: '📙', type: 'document' }, csv: { icon: '📊', type: 'document' },
+    // 数据
+    json: { icon: '📋', type: 'code' }, xml: { icon: '📋', type: 'code' },
+    yaml: { icon: '📋', type: 'code' }, yml: { icon: '📋', type: 'code' },
+    toml: { icon: '📋', type: 'code' }, ini: { icon: '📋', type: 'code' },
+    sql: { icon: '🗃️', type: 'code' },
+    // 压缩包
+    zip: { icon: '📦', type: 'archive' }, rar: { icon: '📦', type: 'archive' },
+    '7z': { icon: '📦', type: 'archive' }, tar: { icon: '📦', type: 'archive' },
+    gz: { icon: '📦', type: 'archive' },
+    // 可执行
+    exe: { icon: '⚙️', type: 'default' }, msi: { icon: '⚙️', type: 'default' },
+    // 日志
+    log: { icon: '📄', type: 'document' },
+};
+
+function getFileIcon(item) {
+    if (item.isDir) return FILE_ICONS.folder;
+    return FILE_ICONS[item.extension] || { icon: '📄', type: 'default' };
+}
+
+// ===== API 调用 =====
+async function fetchFiles(path) {
+    loading.style.display = 'flex';
+    emptyState.style.display = 'none';
+    fileList.innerHTML = '';
+
+    try {
+        const res = await fetch(`/api/files?path=${encodeURIComponent(path)}`);
+        const json = await res.json();
+
+        if (!json.success) {
+            throw new Error(json.error || '加载失败');
+        }
+
+        currentPath = json.data.path;
+        allItems = json.data.items;
+
+        renderFiles(allItems);
+        renderBreadcrumb(currentPath);
+        updateFileCount(allItems);
+
+        // 更新浏览器 URL（不刷新页面）
+        const url = new URL(window.location);
+        url.searchParams.set('path', currentPath);
+        window.history.pushState({}, '', url);
+    } catch (err) {
+        fileList.innerHTML = `
+            <div class="empty-state">
+                <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="var(--red)" stroke-width="1">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="15" y1="9" x2="9" y2="15"/>
+                    <line x1="9" y1="9" x2="15" y2="15"/>
+                </svg>
+                <p>${err.message}</p>
+            </div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+// ===== 渲染文件列表 =====
+function renderFiles(items) {
+    fileList.innerHTML = '';
+
+    if (items.length === 0) {
+        emptyState.style.display = 'flex';
+        fileListHeader.style.display = 'none';
+        return;
+    }
+
+    emptyState.style.display = 'none';
+    fileListHeader.style.display = isGridView ? 'none' : '';
+
+    items.forEach((item, index) => {
+        const el = document.createElement('div');
+        el.className = 'file-item';
+        el.style.animationDelay = `${index * 0.03}s`;
+
+        const iconInfo = getFileIcon(item);
+        const itemPath = currentPath === '/' 
+            ? `/${item.name}` 
+            : `${currentPath}/${item.name}`;
+
+        const modTime = new Date(item.modTime);
+        const timeStr = modTime.toLocaleDateString('zh-CN', {
+            year: 'numeric', month: '2-digit', day: '2-digit'
+        }) + ' ' + modTime.toLocaleTimeString('zh-CN', {
+            hour: '2-digit', minute: '2-digit'
+        });
+
+        el.innerHTML = `
+            <div class="file-name-cell">
+                <div class="file-icon ${iconInfo.type}">${iconInfo.icon}</div>
+                <span class="file-name" title="${item.name}">${item.name}</span>
+            </div>
+            <span class="file-size">${item.sizeStr}</span>
+            <span class="file-date">${timeStr}</span>
+            <div class="file-actions">
+                ${!item.isDir ? `
+                    <button class="action-btn" data-action="preview" data-path="${itemPath}" title="预览">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                            <circle cx="12" cy="12" r="3"/>
+                        </svg>
+                    </button>
+                    <a class="action-btn" href="/api/download?path=${encodeURIComponent(itemPath)}" download title="下载" onclick="event.stopPropagation()">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                            <polyline points="7 10 12 15 17 10"/>
+                            <line x1="12" y1="15" x2="12" y2="3"/>
+                        </svg>
+                    </a>
+                ` : ''}
+            </div>
+        `;
+
+        // 点击事件
+        el.addEventListener('click', (e) => {
+            if (e.target.closest('.action-btn')) return;
+
+            if (item.isDir) {
+                navigateTo(itemPath);
+            } else {
+                openPreview(item.name, itemPath);
+            }
+        });
+
+        // 预览按钮事件
+        const previewBtn = el.querySelector('[data-action="preview"]');
+        if (previewBtn) {
+            previewBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openPreview(item.name, itemPath);
+            });
+        }
+
+        fileList.appendChild(el);
+    });
+}
+
+// ===== 面包屑导航 =====
+function renderBreadcrumb(path) {
+    breadcrumb.innerHTML = '';
+
+    // 根目录
+    const homeLink = createBreadcrumbItem('根目录', '/', `
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+        </svg>
+    `);
+    breadcrumb.appendChild(homeLink);
+
+    if (path === '/' || path === '.') return;
+
+    const parts = path.split('/').filter(Boolean);
+    let accumulated = '';
+
+    parts.forEach((part, index) => {
+        accumulated += '/' + part;
+        const isLast = index === parts.length - 1;
+
+        // 分隔符
+        const sep = document.createElement('span');
+        sep.className = 'breadcrumb-separator';
+        sep.textContent = '›';
+        breadcrumb.appendChild(sep);
+
+        const link = createBreadcrumbItem(part, accumulated);
+        if (isLast) link.classList.add('active');
+        breadcrumb.appendChild(link);
+    });
+}
+
+function createBreadcrumbItem(text, path, iconHTML) {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.className = 'breadcrumb-item';
+    a.innerHTML = (iconHTML || '') + `<span>${text}</span>`;
+    a.addEventListener('click', (e) => {
+        e.preventDefault();
+        navigateTo(path);
+    });
+    return a;
+}
+
+// ===== 导航 =====
+function navigateTo(path) {
+    searchInput.value = '';
+    fetchFiles(path);
+}
+
+// ===== 文件计数 =====
+function updateFileCount(items) {
+    const dirs = items.filter(i => i.isDir).length;
+    const files = items.filter(i => !i.isDir).length;
+    const parts = [];
+    if (dirs > 0) parts.push(`${dirs} 个文件夹`);
+    if (files > 0) parts.push(`${files} 个文件`);
+    fileCount.textContent = parts.join('，') || '空目录';
+}
+
+// ===== 搜索过滤 =====
+searchInput.addEventListener('input', (e) => {
+    const query = e.target.value.toLowerCase().trim();
+    if (!query) {
+        renderFiles(allItems);
+        updateFileCount(allItems);
+        return;
+    }
+
+    const filtered = allItems.filter(item =>
+        item.name.toLowerCase().includes(query)
+    );
+    renderFiles(filtered);
+    updateFileCount(filtered);
+});
+
+// Ctrl+K 快捷键
+document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+    }
+    if (e.key === 'Escape') {
+        if (previewModal.classList.contains('active')) {
+            closePreview();
+        } else {
+            searchInput.blur();
+            searchInput.value = '';
+            renderFiles(allItems);
+            updateFileCount(allItems);
+        }
+    }
+});
+
+// ===== 视图切换 =====
+viewToggle.addEventListener('click', () => {
+    isGridView = !isGridView;
+    fileList.classList.toggle('grid-view', isGridView);
+    document.body.classList.toggle('grid-mode', isGridView);
+
+    const gridIcon = viewToggle.querySelector('.grid-icon');
+    const listIcon = viewToggle.querySelector('.list-icon');
+    gridIcon.style.display = isGridView ? 'none' : '';
+    listIcon.style.display = isGridView ? '' : 'none';
+
+    // 重新渲染以更新表头显示
+    fileListHeader.style.display = isGridView ? 'none' : '';
+});
+
+// ===== 文件预览 =====
+function openPreview(name, path) {
+    previewTitle.textContent = name;
+    previewDownload.href = `/api/download?path=${encodeURIComponent(path)}`;
+
+    const previewUrl = `/api/preview?path=${encodeURIComponent(path)}`;
+    const ext = name.split('.').pop().toLowerCase();
+
+    previewBody.innerHTML = '';
+
+    // 根据文件类型创建预览元素
+    const imageExts = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg', 'ico'];
+    const videoExts = ['mp4', 'webm', 'ogg'];
+    const audioExts = ['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg'];
+    const textExts = [
+        'txt', 'md', 'json', 'xml', 'html', 'css', 'js', 'ts',
+        'go', 'py', 'java', 'c', 'cpp', 'h', 'rs', 'rb', 'php',
+        'sh', 'bat', 'ps1', 'yaml', 'yml', 'toml', 'ini', 'cfg',
+        'conf', 'log', 'csv', 'sql', 'graphql', 'makefile',
+        'gitignore', 'dockerfile', 'mod', 'sum'
+    ];
+
+    if (imageExts.includes(ext)) {
+        const img = document.createElement('img');
+        img.src = previewUrl;
+        img.alt = name;
+        img.style.cursor = 'zoom-in';
+        img.addEventListener('click', () => {
+            img.style.cursor = img.style.maxWidth === 'none' ? 'zoom-in' : 'zoom-out';
+            img.style.maxWidth = img.style.maxWidth === 'none' ? '100%' : 'none';
+        });
+        previewBody.appendChild(img);
+    } else if (videoExts.includes(ext)) {
+        const video = document.createElement('video');
+        video.src = previewUrl;
+        video.controls = true;
+        video.autoplay = false;
+        video.style.maxWidth = '100%';
+        previewBody.appendChild(video);
+    } else if (audioExts.includes(ext)) {
+        const audio = document.createElement('audio');
+        audio.src = previewUrl;
+        audio.controls = true;
+        audio.style.width = '100%';
+        previewBody.appendChild(audio);
+    } else if (ext === 'pdf') {
+        const iframe = document.createElement('iframe');
+        iframe.src = previewUrl;
+        previewBody.appendChild(iframe);
+    } else if (textExts.includes(ext)) {
+        fetch(previewUrl)
+            .then(res => res.text())
+            .then(text => {
+                const pre = document.createElement('pre');
+                pre.textContent = text;
+                previewBody.appendChild(pre);
+            })
+            .catch(() => {
+                previewBody.innerHTML = '<p style="color: var(--text-muted)">无法加载文件内容</p>';
+            });
+    } else {
+        previewBody.innerHTML = `
+            <div class="empty-state" style="padding: 40px">
+                <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1">
+                    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                </svg>
+                <p>此文件类型暂不支持预览</p>
+                <p style="font-size: 12px; color: var(--text-muted)">请下载后使用本地应用打开</p>
+            </div>
+        `;
+    }
+
+    previewModal.classList.add('active');
+    document.body.style.overflow = 'hidden';
+}
+
+function closePreview() {
+    previewModal.classList.remove('active');
+    document.body.style.overflow = '';
+    // 停止可能正在播放的视频/音频
+    const media = previewBody.querySelector('video, audio');
+    if (media) media.pause();
+}
+
+previewClose.addEventListener('click', closePreview);
+previewModal.addEventListener('click', (e) => {
+    if (e.target === previewModal) closePreview();
+});
+
+// ===== 浏览器前进/后退按钮支持 =====
+window.addEventListener('popstate', () => {
+    const url = new URL(window.location);
+    const path = url.searchParams.get('path') || '/';
+    fetchFiles(path);
+});
+
+// ===== 初始化 =====
+function init() {
+    const url = new URL(window.location);
+    const path = url.searchParams.get('path') || '/';
+    fetchFiles(path);
+}
+
+init();
